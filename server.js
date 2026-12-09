@@ -28,7 +28,8 @@ function spawnWave(owner){
  owner.waveKills=0;owner.waveBots=5;owner.action="ready";
 }
 function startPlayer(p,name){p.name=cleanName(name);p.level=1;p.kills=0;p.playerKills=0;p.deaths=0;p.score=0;p.hp=100;p.maxHp=100;p.weapon="pistol";p.weaponPower=1;p.lastAttack=0;p.waveKills=0;p.gameStarted=true;spawnWave(p)}
-function removeOwnedBots(ownerId){for(const [id,p] of players)if(p.isBot&&p.ownerId===ownerId)players.delete(id)}\nfunction downPlayer(victim,killer,now){if(!victim||victim.hp<=0)return;victim.hp=0;victim.action="down";victim.deaths=(victim.deaths||0)+1;victim.respawnAt=now+3500;if(killer&&!killer.isBot){killer.playerKills=(killer.playerKills||0)+1;killer.score=(killer.score||0)+250;killer.notice="Raqib o‘yinchi mag‘lub etildi! +250 ball";}removeOwnedBots(victim.id);}
+function removeOwnedBots(ownerId){for(const [id,p] of players)if(p.isBot&&p.ownerId===ownerId)players.delete(id)}
+function downPlayer(victim,killer,now){if(!victim||victim.hp<=0)return;victim.hp=0;victim.action="down";victim.deaths=(victim.deaths||0)+1;victim.respawnAt=now+3500;if(killer&&!killer.isBot){killer.playerKills=(killer.playerKills||0)+1;killer.score=(killer.score||0)+250;killer.notice="Raqib o‘yinchi mag‘lub etildi! +250 ball";}removeOwnedBots(victim.id);}
 function completeBotKill(attacker,bot){
  if(!bot||!bot.isBot||bot.deadHandled)return;
  bot.deadHandled=true;bot.hp=0;players.delete(bot.id);
