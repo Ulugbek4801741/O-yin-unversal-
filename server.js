@@ -14,9 +14,9 @@ const ZONES=["Boshlang‘ich ko‘cha","Eski mahalla","Sanoat hududi","Savdo mar
 let nextId=1;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function cleanName(v){return String(v||"Player").replace(/[<>]/g,"").slice(0,16)||"Player"}
-function snapshot(){return [...players.values()].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,hp:p.hp,maxHp:p.maxHp||100,color:p.color,score:p.score,facing:p.facing,action:p.action,isBot:!!p.isBot,level:p.level||1,kills:p.kills||0,weapon:p.weapon||"pistol",ownerId:p.ownerId||null,botStyle:p.botStyle||null}));}
+function snapshot(){return [...players.values()].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,hp:p.hp,maxHp:p.maxHp||100,color:p.color,score:p.score,facing:p.facing,action:p.action,isBot:!!p.isBot,level:p.level||1,kills:p.kills||0,playerKills:p.playerKills||0,deaths:p.deaths||0,weapon:p.weapon||"pistol",ownerId:p.ownerId||null,botStyle:p.botStyle||null,gameStarted:!!p.gameStarted,gameWon:!!p.gameWon,notice:p.notice||""}));}
 function send(ws,obj){if(ws&&ws.readyState===1)ws.send(JSON.stringify(obj))}
-function broadcast(){const data=JSON.stringify({type:"state",players:snapshot(),world:WORLD,serverTime:Date.now()});for(const ws of clients.keys())if(ws.readyState===1)ws.send(data)}
+function broadcast(){const data=JSON.stringify({type:"state",players:snapshot(),world:WORLD,serverTime:Date.now(),onlinePlayers:[...players.values()].filter(p=>!p.isBot&&p.gameStarted).length});for(const ws of clients.keys())if(ws.readyState===1)ws.send(data)}
 function spawnWave(owner){
  const level=owner.level;
  for(let i=0;i<5;i++){
@@ -27,8 +27,8 @@ function spawnWave(owner){
  }
  owner.waveKills=0;owner.waveBots=5;owner.action="ready";
 }
-function startPlayer(p,name){p.name=cleanName(name);p.level=1;p.kills=0;p.score=0;p.hp=100;p.maxHp=100;p.weapon="pistol";p.weaponPower=1;p.lastAttack=0;p.waveKills=0;p.gameStarted=true;spawnWave(p)}
-function removeOwnedBots(ownerId){for(const [id,p] of players)if(p.isBot&&p.ownerId===ownerId)players.delete(id)}
+function startPlayer(p,name){p.name=cleanName(name);p.level=1;p.kills=0;p.playerKills=0;p.deaths=0;p.score=0;p.hp=100;p.maxHp=100;p.weapon="pistol";p.weaponPower=1;p.lastAttack=0;p.waveKills=0;p.gameStarted=true;spawnWave(p)}
+function removeOwnedBots(ownerId){for(const [id,p] of players)if(p.isBot&&p.ownerId===ownerId)players.delete(id)}\nfunction downPlayer(victim,killer,now){if(!victim||victim.hp<=0)return;victim.hp=0;victim.action="down";victim.deaths=(victim.deaths||0)+1;victim.respawnAt=now+3500;if(killer&&!killer.isBot){killer.playerKills=(killer.playerKills||0)+1;killer.score=(killer.score||0)+250;killer.notice="Raqib o‘yinchi mag‘lub etildi! +250 ball";}removeOwnedBots(victim.id);}
 function completeBotKill(attacker,bot){
  if(!bot||!bot.isBot||bot.deadHandled)return;
  bot.deadHandled=true;bot.hp=0;players.delete(bot.id);
@@ -44,20 +44,20 @@ function fire(shooter,weaponName,now){
  const w=WEAPONS[weaponName]||WEAPONS.pistol,level=shooter.level||1;
  if(now-(shooter.lastAttack||0)<w.cooldown/Math.min(1.8,1+(level-1)*.035))return;
  shooter.lastAttack=now;shooter.action="attack";
- const candidates=[...players.values()].filter(t=>t.id!==shooter.id&&t.hp>0&&(shooter.isBot?(t.id===shooter.ownerId):t.isBot&&t.ownerId===shooter.id));
+ const candidates=[...players.values()].filter(t=>t.id!==shooter.id&&t.hp>0&&(shooter.isBot?(t.id===shooter.ownerId):((t.isBot&&t.ownerId===shooter.id)||(!t.isBot&&t.gameStarted))));
  const baseAngle=shooter.facing||0;let hit=false;
  for(let pellet=0;pellet<w.pellets;pellet++){
   const angle=baseAngle+(Math.random()-.5)*w.spread;
   let target=null,best=w.range;
   for(const t of candidates){const dx=t.x-shooter.x,dy=t.y-shooter.y,d=Math.hypot(dx,dy);if(d>best)continue;const a=Math.atan2(dy,dx),diff=Math.atan2(Math.sin(a-angle),Math.cos(a-angle));if(Math.abs(diff)>(weaponName==="shotgun"?.65:.22))continue;best=d;target=t}
-  if(target){const dmg=w.damage*(shooter.isBot?1+(level-1)*.17:(shooter.weaponPower||1));target.hp-=dmg;hit=true;if(target.hp<=0){if(shooter.isBot){const victim=players.get(shooter.ownerId);if(victim&&victim.hp<=0){}else if(victim){victim.hp=0;victim.action="down";victim.respawnAt=now+2600;removeOwnedBots(victim.id)}}else completeBotKill(shooter,target)}}
-  if(w.radius&&target){for(const t of candidates){if(t!==target&&Math.hypot(t.x-target.x,t.y-target.y)<w.radius){t.hp-=w.damage*.45;if(t.hp<=0&&!shooter.isBot)completeBotKill(shooter,t)}}}
+  if(target){const dmg=w.damage*(shooter.isBot?1+(level-1)*.17:(shooter.weaponPower||1));target.hp-=dmg;hit=true;if(target.hp<=0){if(target.isBot){if(!shooter.isBot)completeBotKill(shooter,target)}else downPlayer(target,shooter,now)}}
+  if(w.radius&&target){for(const t of candidates){if(t!==target&&Math.hypot(t.x-target.x,t.y-target.y)<w.radius){t.hp-=w.damage*.45;if(t.hp<=0){if(t.isBot){if(!shooter.isBot)completeBotKill(shooter,t)}else downPlayer(t,shooter,now)}}}}
  }
  shooter.action=hit?"hit":"attack";
 }
 const server=http.createServer((req,res)=>{
  const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
- if(pathname==="/health"){res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});return res.end(JSON.stringify({ok:true,game:"STRONG GAME 10 ZONE",players:players.size,bots:[...players.values()].filter(p=>p.isBot).length,zones:10,botsPerZone:5,weapons:Object.keys(WEAPONS),world:WORLD}))}
+ if(pathname==="/health"){res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});return res.end(JSON.stringify({ok:true,game:"STRONG GAME 10 ZONE MULTIPLAYER",players:[...players.values()].filter(p=>!p.isBot&&p.gameStarted).length,bots:[...players.values()].filter(p=>p.isBot).length,zones:10,botsPerZone:5,modes:["FFA PvP","PvE waves"],weapons:Object.keys(WEAPONS),world:WORLD}))}
  const file=pathname==="/"?"index.html":pathname.replace(/^\/+/, ""),full=path.resolve(ROOT,file);
  if(!full.startsWith(ROOT+path.sep)){res.writeHead(403);return res.end("Forbidden")}
  fs.readFile(full,(err,data)=>{if(err){res.writeHead(404);return res.end("Not found")}const ext=path.extname(full),types={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".png":"image/png",".svg":"image/svg+xml"};res.writeHead(200,{"content-type":types[ext]||"application/octet-stream","cache-control":"no-cache"});res.end(data)})
@@ -83,7 +83,7 @@ setInterval(()=>{
  const now=Date.now();
  for(const p of [...players.values()]){
   if(!p.isBot){
-   if(p.hp<=0&&p.respawnAt&&now>=p.respawnAt){p.hp=p.maxHp;p.x=300+Math.random()*1800;p.y=250+Math.random()*1100;p.respawnAt=0;if(p.gameStarted&&!p.gameWon)spawnWave(p)}
+   if(p.hp<=0&&p.respawnAt&&now>=p.respawnAt){p.hp=p.maxHp;p.x=300+Math.random()*1800;p.y=250+Math.random()*1100;p.respawnAt=0;p.action="respawn";if(p.gameStarted&&!p.gameWon)spawnWave(p)}
    continue;
   }
   const target=players.get(p.ownerId);if(!target||!target.gameStarted||target.gameWon||target.hp<=0)continue;
@@ -91,7 +91,7 @@ setInterval(()=>{
   const level=p.level,speed=(p.botStyle==="chaser"?2.0:p.botStyle==="flanker"?1.65:1.1)+level*.18;
   if(p.botStyle==="flanker"){const side=(Math.sin(now/650)>0?1:-1);p.x=clamp(p.x+dx/d*speed-dy/d*side*.65,25,WORLD.width-25);p.y=clamp(p.y+dy/d*speed+dx/d*side*.65,25,WORLD.height-25)}
   else if(d>(p.botStyle==="sniper"?260:95)){p.x=clamp(p.x+dx/d*speed,25,WORLD.width-25);p.y=clamp(p.y+dy/d*speed,25,WORLD.height-25);p.action="move"}
-  else if(now-p.lastAttack>Math.max(360,1150-level*65)){p.lastAttack=now;p.action="attack";const dmg=(p.botStyle==="sniper"?12:p.botStyle==="shotgunner"?10:7)+level*2;target.hp-=dmg;if(target.hp<=0){target.hp=0;target.action="down";target.respawnAt=now+2600;removeOwnedBots(target.id)}}
+  else if(now-p.lastAttack>Math.max(360,1150-level*65)){p.lastAttack=now;p.action="attack";const dmg=(p.botStyle==="sniper"?12:p.botStyle==="shotgunner"?10:7)+level*2;target.hp-=dmg;if(target.hp<=0)downPlayer(target,p,now)}
  }
 },100);
 setInterval(broadcast,70);
