@@ -30,8 +30,8 @@ function spawnWave(owner){
 function startPlayer(p,name){p.name=cleanName(name);p.level=1;p.kills=0;p.score=0;p.hp=100;p.maxHp=100;p.weapon="pistol";p.weaponPower=1;p.lastAttack=0;p.waveKills=0;p.gameStarted=true;spawnWave(p)}
 function removeOwnedBots(ownerId){for(const [id,p] of players)if(p.isBot&&p.ownerId===ownerId)players.delete(id)}
 function completeBotKill(attacker,bot){
- if(!bot||!bot.isBot||bot.hp<=0)return;
- bot.hp=0;players.delete(bot.id);
+ if(!bot||!bot.isBot||bot.deadHandled)return;
+ bot.deadHandled=true;bot.hp=0;players.delete(bot.id);
  const owner=players.get(bot.ownerId);
  if(!owner)return;
  owner.kills++;owner.score+=100*owner.level;owner.waveKills++;
