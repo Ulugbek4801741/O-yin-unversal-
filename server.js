@@ -3,6 +3,7 @@ const http=require("http"),fs=require("fs"),path=require("path");
 const {WebSocketServer}=require("ws");
 const PORT=Number(process.env.PORT||3000),ROOT=path.join(__dirname,"public");
 const WORLD={width:2400,height:1600},players=new Map(),clients=new Map();
+const MAX_HUMAN_PLAYERS=30;
 const COLORS=["#63e6be","#74c0fc","#ffd43b","#da77f2","#ff8787","#ffa94d"];
 const WEAPONS={
  pistol:{damage:24,range:260,cooldown:420,spread:.12,pellets:1},
@@ -14,9 +15,9 @@ const ZONES=["Boshlang‘ich ko‘cha","Eski mahalla","Sanoat hududi","Savdo mar
 let nextId=1;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function cleanName(v){return String(v||"Player").replace(/[<>]/g,"").slice(0,16)||"Player"}
-function snapshot(){return [...players.values()].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,hp:p.hp,maxHp:p.maxHp||100,color:p.color,score:p.score,facing:p.facing,action:p.action,isBot:!!p.isBot,level:p.level||1,kills:p.kills||0,playerKills:p.playerKills||0,deaths:p.deaths||0,weapon:p.weapon||"pistol",ownerId:p.ownerId||null,botStyle:p.botStyle||null,gameStarted:!!p.gameStarted,gameWon:!!p.gameWon,notice:p.notice||""}));}
+function snapshot(){return [...players.values()].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,hp:p.hp,maxHp:p.maxHp||100,color:p.color,score:p.score,facing:p.facing,action:p.action,isBot:!!p.isBot,level:p.level||1,kills:p.kills||0,playerKills:p.playerKills||0,deaths:p.deaths||0,weapon:p.weapon||"pistol",selectedOpponentId:p.selectedOpponentId||null,ownerId:p.ownerId||null,botStyle:p.botStyle||null,gameStarted:!!p.gameStarted,gameWon:!!p.gameWon,notice:p.notice||""}));}
 function send(ws,obj){if(ws&&ws.readyState===1)ws.send(JSON.stringify(obj))}
-function broadcast(){const data=JSON.stringify({type:"state",players:snapshot(),world:WORLD,serverTime:Date.now(),onlinePlayers:[...players.values()].filter(p=>!p.isBot&&p.gameStarted).length});for(const ws of clients.keys())if(ws.readyState===1)ws.send(data)}
+function broadcast(){const data=JSON.stringify({type:"state",players:snapshot(),world:WORLD,serverTime:Date.now(),onlinePlayers:[...players.values()].filter(p=>!p.isBot).length,playingPlayers:[...players.values()].filter(p=>!p.isBot&&p.gameStarted).length,maxPlayers:MAX_HUMAN_PLAYERS});for(const ws of clients.keys())if(ws.readyState===1)ws.send(data)}
 function spawnWave(owner){
  const level=owner.level;
  for(let i=0;i<5;i++){
@@ -45,7 +46,7 @@ function fire(shooter,weaponName,now){
  const w=WEAPONS[weaponName]||WEAPONS.pistol,level=shooter.level||1;
  if(now-(shooter.lastAttack||0)<w.cooldown/Math.min(1.8,1+(level-1)*.035))return;
  shooter.lastAttack=now;shooter.action="attack";
- const candidates=[...players.values()].filter(t=>t.id!==shooter.id&&t.hp>0&&(shooter.isBot?(t.id===shooter.ownerId):((t.isBot&&t.ownerId===shooter.id)||(!t.isBot&&t.gameStarted))));
+ const candidates=[...players.values()].filter(t=>t.id!==shooter.id&&t.hp>0&&(shooter.isBot?(t.id===shooter.ownerId):((t.isBot&&t.ownerId===shooter.id)||(!t.isBot&&t.gameStarted&&(!shooter.selectedOpponentId||t.id===shooter.selectedOpponentId)))));
  const baseAngle=shooter.facing||0;let hit=false;
  for(let pellet=0;pellet<w.pellets;pellet++){
   const angle=baseAngle+(Math.random()-.5)*w.spread;
@@ -58,19 +59,21 @@ function fire(shooter,weaponName,now){
 }
 const server=http.createServer((req,res)=>{
  const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
- if(pathname==="/health"){res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});return res.end(JSON.stringify({ok:true,game:"STRONG GAME 10 ZONE MULTIPLAYER",players:[...players.values()].filter(p=>!p.isBot&&p.gameStarted).length,bots:[...players.values()].filter(p=>p.isBot).length,zones:10,botsPerZone:5,modes:["FFA PvP","PvE waves"],weapons:Object.keys(WEAPONS),world:WORLD}))}
+ if(pathname==="/health"){res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});return res.end(JSON.stringify({ok:true,game:"STRONG GAME 10 ZONE MULTIPLAYER",players:[...players.values()].filter(p=>!p.isBot&&p.gameStarted).length,bots:[...players.values()].filter(p=>p.isBot).length,zones:10,botsPerZone:5,modes:["Tanlangan raqib PvP","PvE waves"],maxPlayers:MAX_HUMAN_PLAYERS,connectedPlayers:[...players.values()].filter(p=>!p.isBot).length,weapons:WEAPONS,world:WORLD}))}
  const file=pathname==="/"?"index.html":pathname.replace(/^\/+/, ""),full=path.resolve(ROOT,file);
  if(!full.startsWith(ROOT+path.sep)){res.writeHead(403);return res.end("Forbidden")}
  fs.readFile(full,(err,data)=>{if(err){res.writeHead(404);return res.end("Not found")}const ext=path.extname(full),types={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".png":"image/png",".svg":"image/svg+xml"};res.writeHead(200,{"content-type":types[ext]||"application/octet-stream","cache-control":"no-cache"});res.end(data)})
 });
 const wss=new WebSocketServer({server,path:"/ws",maxPayload:2048});
 wss.on("connection",ws=>{
+ const humanCount=[...players.values()].filter(p=>!p.isBot).length;
+ if(humanCount>=MAX_HUMAN_PLAYERS){send(ws,{type:"full",message:"Server to‘la: hozircha 30 o‘yinchi sig‘adi."});ws.close(1013,"Server full");return;}
  const id=String(nextId++),p={id,name:"Player "+id,x:300+Math.random()*1800,y:250+Math.random()*1100,hp:100,maxHp:100,color:COLORS[(Number(id)-1)%COLORS.length],score:0,facing:0,action:"idle",isBot:false,level:1,kills:0,weapon:"pistol",weaponPower:1,lastAttack:0,lastInput:0,gameStarted:false};
  players.set(id,p);clients.set(ws,id);send(ws,{type:"welcome",id,world:WORLD,players:snapshot(),zones:ZONES,weapons:Object.keys(WEAPONS)});
  ws.on("message",raw=>{
   let msg;try{msg=JSON.parse(raw.toString())}catch{return}
   const player=players.get(id);if(!player||!msg||typeof msg.type!=="string")return;
-  if(msg.type==="join"){if(!player.gameStarted)startPlayer(player,msg.name);else player.name=cleanName(msg.name)}
+  if(msg.type==="join"){const target=players.get(String(msg.targetId||""));player.selectedOpponentId=target&&!target.isBot&&target.id!==player.id?target.id:null;if(!player.gameStarted)startPlayer(player,msg.name);else player.name=cleanName(msg.name)}
   if(msg.type==="input"&&player.gameStarted&&!player.gameWon){
    const now=Date.now();if(now-player.lastInput<28)return;player.lastInput=now;
    const dx=clamp(Number(msg.dx)||0,-1,1),dy=clamp(Number(msg.dy)||0,-1,1),len=Math.hypot(dx,dy)||1,speed=4.5+(player.level-1)*.12;
