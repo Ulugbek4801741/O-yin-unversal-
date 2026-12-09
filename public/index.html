@@ -54,7 +54,7 @@ function makeHuman(color,isBot=false){
 function syncActors(){
  const alive=new Set(players.map(p=>p.id));
  for(const [id,a] of actors){if(!alive.has(id)){scene.remove(a.group);actors.delete(id)}}
- for(const p of players){let a=actors.get(p.id);if(!a){a={group:makeHuman(p.isBot?'#b94c46':p.color,p.isBot),name:null};actors.set(p.id,a)}a.group.position.set(p.x-world.width/2,0,p.y-world.height/2);a.group.rotation.y=-(p.facing||0)+Math.PI/2;
+ for(const p of players){let a=actors.get(p.id);if(!a){a={group:makeHuman(p.isBot?'#b94c46':p.color,p.isBot),name:null};actors.set(p.id,a)}a.group.position.set((p.x-world.width/2)*.25+140,0,(p.y-world.height/2)*.25+80);a.group.rotation.y=-(p.facing||0)+Math.PI/2;
   if(a.name)scene.remove(a.name);const c=document.createElement('canvas');c.width=256;c.height=64;const cx=c.getContext('2d');cx.fillStyle='#10202bcc';cx.fillRect(0,0,256,64);cx.fillStyle=p.isBot?'#ffb1a8':'#ffffff';cx.font='bold 28px Arial';cx.textAlign='center';cx.fillText(p.name||'Player',128,42);const tex=new THREE.CanvasTexture(c);const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true}));sprite.scale.set(5,1.25,1);sprite.position.set(0,4.7,0);a.group.add(sprite);a.name=sprite;
   a.group.visible=p.hp>0;
  }
@@ -62,7 +62,7 @@ function syncActors(){
 }
 function connect(){const proto=location.protocol==='https:'?'wss:':'ws:';ws=new WebSocket(proto+'//'+location.host+'/ws');ws.onopen=()=>status.textContent='🟢 Serverga ulandi';ws.onclose=()=>{status.textContent='🔴 Aloqa uzildi';setTimeout(connect,1800)};ws.onerror=()=>status.textContent='Server bilan aloqa xatosi';ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.type==='welcome'){myId=m.id;world=m.world;players=m.players||[];syncActors()}if(m.type==='state'){players=m.players||[];world=m.world||world;syncActors()}}}
 function resize(){if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,mobile?1:1.5))}
-function animate(){requestAnimationFrame(animate);if(!renderer)return;const me=players.find(p=>p.id===myId);if(me){const target=new THREE.Vector3(me.x-world.width/2,2.2,me.y-world.height/2);const back=new THREE.Vector3(0,10,15);const desired=target.clone().add(back);camera.position.lerp(desired,.09);camera.lookAt(target)}else{camera.position.set(0,65,90);camera.lookAt(0,0,0)}renderer.render(scene,camera)}
+function animate(){requestAnimationFrame(animate);if(!renderer)return;const me=players.find(p=>p.id===myId);if(me){const target=new THREE.Vector3((me.x-world.width/2)*.25+140,2.2,(me.y-world.height/2)*.25+80);const back=new THREE.Vector3(0,10,15);const desired=target.clone().add(back);camera.position.lerp(desired,.09);camera.lookAt(target)}else{camera.position.set(0,65,90);camera.lookAt(0,0,0)}renderer.render(scene,camera)}
 connect();init3d();
 document.getElementById('play').onclick=()=>{const name=document.getElementById('nick').value.trim()||'Player';if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'join',name}));document.getElementById('menu').style.display='none';started=true};
 addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault()});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
